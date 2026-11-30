@@ -2,6 +2,7 @@ import express from 'express';
 import { autenticar } from './middlewares/auth.js';
 import { rotaNaoEncontrada, tratarErros } from './middlewares/erros.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
+import { contratosRoutes } from './modules/contratos/contratos.routes.js';
 
 export const app = express();
 
