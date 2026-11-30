@@ -1,0 +1,254 @@
+// ARGOS — schema Prisma
+// Corresponde ao modelo lógico da Seção 9.3 e ao script do Apêndice B do documento de planejamento.
+// Restrições que o Prisma não expressa (CHECK de domínio e gatilhos do parecer) estão na migration
+// inicial: prisma/migrations/*_init/migration.sql.
+// Usuario e TokenRecuperacao não fazem parte do MER: atendem ao fluxo de autenticação exigido
+// pela disciplina Programação para Web II.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Autenticação
+// ---------------------------------------------------------------------------
+
+model Usuario {
+  id          Int      @id @default(autoincrement())
+  nome        String
+  email       String   @unique
+  senhaHash   String   @map("senha_hash")
+  // Incrementada na redefinição de senha: invalida os JWT emitidos antes dela.
+  tokenVersao Int      @default(0) @map("token_versao")
+  criadoEm    DateTime @default(now()) @map("criado_em")
+
+  tokensRecuperacao TokenRecuperacao[]
+
+  @@map("usuario")
+}
+
+model TokenRecuperacao {
+  id        Int       @id @default(autoincrement())
+  usuarioId Int       @map("usuario_id")
+  // Guarda-se apenas o SHA-256 do token: quem lê o banco não obtém um token utilizável.
+  tokenHash String    @unique @map("token_hash")
+  expiraEm  DateTime  @map("expira_em")
+  usadoEm   DateTime? @map("usado_em")
+  criadoEm  DateTime  @default(now()) @map("criado_em")
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@map("token_recuperacao")
+}
+
+// ---------------------------------------------------------------------------
+// Domínio (MER — Seção 9.3)
+// ---------------------------------------------------------------------------
+
+model Contrato {
+  id             Int      @id @default(autoincrement())
+  numero         String   @unique
+  objeto         String
+  razaoSocial    String   @map("razao_social")
+  // CNPJ incompleto é aceito: a conferência de titularidade fica inativa (US01, critério 2).
+  cnpjContratada String   @map("cnpj_contratada")
+  cnpjTomador    String   @map("cnpj_tomador")
+  valorTotal     Decimal  @map("valor_total")
+  dataInicio     DateTime @map("data_inicio")
+  dataTermino    DateTime @map("data_termino")
+
+  lotacoes       Lotacao[]
+  colaboradores  Colaborador[]
+  pecas          PecaContratual[]
+  obrigacoes     Obrigacao[]
+  conferencias   Conferencia[]
+
+  @@map("contrato")
+}
+
+model Lotacao {
+  id         Int    @id @default(autoincrement())
+  contratoId Int    @map("contrato_id")
+  descricao  String
+  municipio  String
+
+  contrato Contrato        @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  postos   PostoTrabalho[]
+
+  @@map("lotacao")
+}
+
+model PostoTrabalho {
+  id            Int    @id @default(autoincrement())
+  lotacaoId     Int    @map("lotacao_id")
+  identificador String
+  cargo         String
+
+  lotacao   Lotacao    @relation(fields: [lotacaoId], references: [id], onDelete: Cascade)
+  alocacoes Alocacao[]
+
+  @@unique([lotacaoId, identificador])
+  @@map("posto_trabalho")
+}
+
+// RNF-02: persiste-se o quadro extraído, nunca a planilha de origem.
+// O CPF é guardado apenas como pseudônimo (HMAC-SHA256 com chave mantida fora do banco).
+model Colaborador {
+  id            Int    @id @default(autoincrement())
+  contratoId    Int    @map("contrato_id")
+  nome          String
+  cpfPseudonimo String @map("cpf_pseudonimo")
+
+  contrato  Contrato   @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  alocacoes Alocacao[]
+  achados   Achado[]
+
+  @@unique([contratoId, cpfPseudonimo])
+  @@map("colaborador")
+}
+
+// Ocupação de um posto por um colaborador em um período: registra as substituições.
+model Alocacao {
+  id            Int       @id @default(autoincrement())
+  postoId       Int       @map("posto_id")
+  colaboradorId Int       @map("colaborador_id")
+  dataInicio    DateTime  @map("data_inicio")
+  dataFim       DateTime? @map("data_fim")
+
+  posto       PostoTrabalho @relation(fields: [postoId], references: [id], onDelete: Cascade)
+  colaborador Colaborador   @relation(fields: [colaboradorId], references: [id], onDelete: Restrict)
+
+  @@index([postoId], map: "ix_alocacao_posto")
+  @@map("alocacao")
+}
+
+// Peças contratuais são documentos PÚBLICOS: aqui, e só aqui, o conteúdo do arquivo é guardado.
+model PecaContratual {
+  id                  Int     @id @default(autoincrement())
+  contratoId          Int     @map("contrato_id")
+  tipo                String // CONTRATO | ADITIVO | TERMO_REFERENCIA | EDITAL | PORTARIA | LEGISLACAO
+  nomeArquivo         String  @map("nome_arquivo")
+  sha256              String
+  conteudo            Bytes
+  baseRelacaoVigente  Boolean @default(false) @map("base_relacao_vigente")
+
+  contrato   Contrato    @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  obrigacoes Obrigacao[]
+
+  @@unique([contratoId, sha256])
+  @@map("peca_contratual")
+}
+
+model Obrigacao {
+  id                 Int     @id @default(autoincrement())
+  contratoId         Int     @map("contrato_id")
+  pecaId             Int?    @map("peca_id")
+  descricao          String
+  periodicidade      String // INICIAL | MENSAL_OU_DIARIA | ENCERRAMENTO
+  origem             String // EXTRAIDA | PADRONIZADA | INCLUIDA_PELO_FISCAL
+  alteradaPeloFiscal Boolean @default(false) @map("alterada_pelo_fiscal") // US04, critério 4
+  fundamento         String?
+  ativa              Boolean @default(true)
+
+  contrato Contrato        @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  peca     PecaContratual? @relation(fields: [pecaId], references: [id], onDelete: SetNull)
+
+  @@map("obrigacao")
+}
+
+// dataVerificacao integra a entrada da conferência (UC-10, RN01; US07, critério 2).
+// situacaoGeral é a classificação calculada pelo sistema na consolidação (US08, critério 3).
+model Conferencia {
+  id              Int      @id @default(autoincrement())
+  contratoId      Int      @map("contrato_id")
+  competencia     String // AAAA-MM
+  dataVerificacao DateTime @map("data_verificacao")
+  situacao        String   @default("ABERTA") // ABERTA | CONSOLIDADA | CONCLUIDA
+  situacaoGeral   String?  @map("situacao_geral") // APTA | APTA_COM_RESSALVAS | PENDENCIAS_IMPEDEM_ATESTACAO
+
+  contrato   Contrato    @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  documentos Documento[]
+  achados    Achado[]
+  pareceres  Parecer[]
+
+  @@unique([contratoId, competencia])
+  @@map("conferencia")
+}
+
+// Persistem-se a identificação e o resumo do arquivo, não o conteúdo (RNF-02).
+// Certidão: generalização mapeada em tabela única (campos de certidão opcionais).
+model Documento {
+  id                      Int       @id @default(autoincrement())
+  conferenciaId           Int       @map("conferencia_id")
+  tipo                    String
+  nomeArquivo             String    @map("nome_arquivo")
+  sha256                  String
+  possuiCamadaTexto       Boolean   @map("possui_camada_texto")
+  competenciaIdentificada String?   @map("competencia_identificada")
+  cnpjEmitente            String?   @map("cnpj_emitente")
+  esferaCertidao          String?   @map("esfera_certidao")
+  dataValidade            DateTime? @map("data_validade")
+
+  conferencia Conferencia @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+  achados     Achado[]
+
+  @@index([conferenciaId], map: "ix_documento_conferencia")
+  @@map("documento")
+}
+
+model Achado {
+  id            Int     @id @default(autoincrement())
+  conferenciaId Int     @map("conferencia_id")
+  documentoId   Int?    @map("documento_id")
+  colaboradorId Int?    @map("colaborador_id")
+  regra         String // RNF-04
+  resultado     String // CONFORME | DIVERGENTE | INCONCLUSIVO | NAO_LIDO
+  gravidade     String // ALTA | MEDIA | BAIXA
+  descricao     String
+
+  conferencia Conferencia  @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+  documento   Documento?   @relation(fields: [documentoId], references: [id], onDelete: Restrict)
+  colaborador Colaborador? @relation(fields: [colaboradorId], references: [id], onDelete: Restrict)
+
+  @@index([conferenciaId], map: "ix_achado_conferencia")
+  @@map("achado")
+}
+
+// RNF-05: cada gravação gera nova versão; nenhuma versão é alterada ou excluída.
+// sha256 cobre o conteúdo da versão e o sha256 da anterior (cadeia de resumos).
+// Sem exclusão em cascata: contrato com parecer gravado não pode ser excluído.
+model Parecer {
+  id              Int      @id @default(autoincrement())
+  conferenciaId   Int      @map("conferencia_id")
+  versao          Int
+  registradoEm    DateTime @default(now()) @map("registrado_em")
+  dataVerificacao DateTime @map("data_verificacao")
+  situacao        String // APTA | APTA_COM_RESSALVAS | PENDENCIAS_IMPEDEM_ATESTACAO
+  fundamentacao   String
+  responsavel     String
+  sha256          String
+  sha256Anterior  String?  @map("sha256_anterior")
+
+  conferencia Conferencia  @relation(fields: [conferenciaId], references: [id], onDelete: Restrict)
+  notificacao Notificacao?
+
+  @@unique([conferenciaId, versao])
+  @@map("parecer")
+}
+
+model Notificacao {
+  id        Int      @id @default(autoincrement())
+  parecerId Int      @unique @map("parecer_id")
+  texto     String
+  geradaEm  DateTime @default(now()) @map("gerada_em")
+
+  parecer Parecer @relation(fields: [parecerId], references: [id], onDelete: Restrict)
+
+  @@map("notificacao")
+}

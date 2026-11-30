@@ -1,0 +1,31 @@
+{
+  "name": "argos-api",
+  "version": "1.0.0",
+  "description": "ARGOS — API REST de apoio à gestão e fiscalização de contratos de mão de obra dedicada do TRE-TO",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:seed": "prisma db seed",
+    "prisma:reset": "prisma migrate reset --force"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "bcryptjs": "3.0.3",
+    "dotenv": "18.0.10",
+    "express": "5.3.0",
+    "jsonwebtoken": "9.0.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "prisma": "6.19.3"
+  }
+}
