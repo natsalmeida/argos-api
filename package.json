@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "node --watch src/server.js",
+    "dev": "node src/server.js",
     "start": "node src/server.js",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "prisma db seed",
