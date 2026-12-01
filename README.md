@@ -13,7 +13,7 @@ Este back-end implementa os itens de maior prioridade do Product Backlog: **US01
 | Integrante | CRUD | História / Requisito | Rotas |
 |---|---|---|---|
 | **Lucilia Mendes dos Santos** | Contratos | US01 / RF-01 | `/contratos` |
-| **Marciel Gomes Rodrigues** | Colaboradores | US02 / RF-02 | `/colaboradores` |
+| **Marciel Gomes Lima Rodrigues** | Colaboradores | US02 / RF-02 | `/colaboradores` |
 | **Nathalie Soares Almeida** | Obrigações de fiscalização | US04 / RF-04 | `/obrigacoes` |
 
 Autenticação e recuperação de senha (`/auth`), estrutura do projeto e `schema.prisma`: equipe.
